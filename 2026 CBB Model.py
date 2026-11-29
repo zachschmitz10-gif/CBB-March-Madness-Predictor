@@ -7,16 +7,17 @@ Created on Sun Sep 20 23:16:28 2026
 
 #%% Library Imports
 import os
-from pathlib import Path
+#from pathlib import Path
 from dotenv import load_dotenv 
 import cbbd
-from cbbd.rest import ApiException
+#from cbbd.rest import ApiException
 import requests
 import pandas as pd
 import unicodedata
 import re
 from rapidfuzz import process, fuzz
 import numpy as np
+from datetime import date
 
 #%% API Calls
 load_dotenv()
@@ -70,11 +71,38 @@ configuration = cbbd.Configuration(
 
 
 date_ranges = [
-    ("2026-10-01T00:00:00Z", "2026-11-30T23:59:59Z"),
+    ("2026-11-01T00:00:00Z", "2026-11-30T23:59:59Z"),
     ("2026-12-01T00:00:00Z", "2027-01-31T23:59:59Z"),
     ("2027-02-01T00:00:00Z", "2027-03-31T23:59:59Z"),
     ("2027-04-01T00:00:00Z", "2027-05-31T23:59:59Z"),
 ]
+
+
+
+today_date = date.today()
+if str(today_date)[0:4] == '2026':
+    if str(today_date)[5:7] == '11':
+        date_ranges[0] = (str(today_date)+date_ranges[0][0][10:], date_ranges[0][1])
+        
+    if str(today_date)[5:7] == '12':
+        date_ranges[1] = (str(today_date)+date_ranges[1][0][10:], date_ranges[1][1])
+        date_ranges = date_ranges[1:3]
+
+if str(today_date)[0:4] == '2027':
+    if str(today_date)[5:7] == '01':
+        date_ranges[1] = (str(today_date)+date_ranges[1][0][10:], date_ranges[1][1])
+        date_ranges = date_ranges[1:3]
+        
+    if str(today_date)[5:7] == '02' or str(today_date)[5:7] == '03':
+        date_ranges[2] = (str(today_date)+date_ranges[2][0][10:], date_ranges[2][1])
+        date_ranges = date_ranges[2:3]
+    
+    if str(today_date)[5:7] == '04' or str(today_date)[5:7] == '05':
+        date_ranges[3] = (str(today_date)+date_ranges[3][0][10:], date_ranges[3][1])
+        date_ranges = date_ranges[3]
+        
+
+
 
 all_games2027 = []
 
@@ -108,10 +136,14 @@ print(games2027_df.columns.tolist())
 print("\nFirst five games:")
 print(games2027_df.head())
 
-games2027_df.to_csv(
-    "data/raw/cbbd/cbbd_2027_games.csv",
-    index=False
-)
+# games2027_df.to_csv(
+#     "data/raw/cbbd/cbbd_2027_games.csv",
+#     index=False
+# )
+
+
+
+
 
 # Basic checks
 print("Total games 2027:", len(games2027_df))
