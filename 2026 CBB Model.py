@@ -420,66 +420,147 @@ bubble_barthag = bubble_team['barthag']
 
 cleaned_ag_df['bubble_v_away_winprobability'] = (bubble_barthag - (bubble_barthag * cleaned_ag_df['away_barthag'])) / (bubble_barthag + cleaned_ag_df['away_barthag'] - (2*bubble_barthag*cleaned_ag_df['away_barthag']))
 
-cleaned_ag_df['bubble_v_home_winprobability'] = (cleaned_ag_df['home_barthag'] - (cleaned_ag_df['home_barthag'] * bubble_barthag)) / (cleaned_ag_df['home_barthag'] + bubble_barthag - (2*cleaned_ag_df['home_barthag']*bubble_barthag))
+cleaned_ag_df['bubble_v_home_winprobability'] = (bubble_barthag - (cleaned_ag_df['home_barthag'] * bubble_barthag)) / (cleaned_ag_df['home_barthag'] + bubble_barthag - (2*cleaned_ag_df['home_barthag']*bubble_barthag))
 
+
+
+
+#%% Efficiencies model
+
+#offensive efficiencies for both teams
+cleaned_ag_df['exp_oe_h'] = (cleaned_ag_df['home_adjO']*cleaned_ag_df['away_adjD'])/((cleaned_ag_df['away_adjO'].mean() + cleaned_ag_df['home_adjO'].mean())/2)
+
+cleaned_ag_df['exp_oe_a'] = (cleaned_ag_df['away_adjO']*cleaned_ag_df['home_adjD'])/((cleaned_ag_df['away_adjO'].mean() + cleaned_ag_df['home_adjO'].mean())/2)
+
+#adding home court advantage (~3.5pts)
+cleaned_ag_df['exp_oe_h'] += (1-cleaned_ag_df['neutralSite']) * 1.75
+cleaned_ag_df['exp_oe_a'] += (1-cleaned_ag_df['neutralSite']) * 1.75
+
+cleaned_ag_df['exp_t'] = (cleaned_ag_df['home_adjT']*cleaned_ag_df['away_adjT'])/((cleaned_ag_df['away_adjT'].mean() + cleaned_ag_df['home_adjT'].mean())/2)
+
+E = 11.5 * (cleaned_ag_df['exp_t']/((cleaned_ag_df['away_adjT'].mean() + cleaned_ag_df['home_adjT'].mean())/2))**(0.5)
+
+cleaned_ag_df['win_probability_eff'] = cleaned_ag_df['exp_oe_h']**E/(cleaned_ag_df['exp_oe_h']**E+cleaned_ag_df['exp_oe_a']**E)
 
 #%% Simulation Loop
 
-print("\nSimulating season 10,000 times...")
-i = 0
-sim_games = cleaned_ag_df.copy()
+n_sims = 100000
+
+teams = torvik_ratings['team'].to_numpy()
+team_idx = pd.Index(teams)
+
+home_idx = team_idx.get_indexer(cleaned_ag_df['homeTeam'])
+away_idx = team_idx.get_indexer(cleaned_ag_df['awayTeam'])
+
+bubble_v_away = cleaned_ag_df['bubble_v_away_winprobability'].to_numpy()
+bubble_v_home = cleaned_ag_df['bubble_v_home_winprobability'].to_numpy()
+
+winprob = cleaned_ag_df['win_probability'].to_numpy()
+winprob_eff = cleaned_ag_df['win_probability_eff'].to_numpy()
+
+wab_base = torvik_ratings['wab'].to_numpy()
+
+# Minnesota's team index
+minnesota_idx = team_idx.get_loc('minnesota')
+
+# Random number generator
+rng = np.random.default_rng()
 
 minnesota_wab_rank = []
+minnesota_wab_rank_eff = []
 
-while i < 10000:
-    rng = np.random.default_rng()
-    float_series = pd.Series(rng.random(len(cleaned_ag_df)))
+for i in range(n_sims):
+    random_values = rng.random(len(cleaned_ag_df))
+    random_values_eff = rng.random(len(cleaned_ag_df))
     
-    sim_games = cleaned_ag_df.copy()
-    sim_torvik = torvik_ratings.copy()
-    sim_games['rng'] = float_series
+    home_wins = random_values <= winprob
     
-    sim_games['home_wab_diff'] = np.where(
-        sim_games['rng'] <= sim_games['win_probability'],
-        float(1-sim_games['bubble_v_away_winprobability'].iloc[0]), 
-        float(-1+sim_games['bubble_v_away_winprobability'].iloc[0])
-        )
-    sim_games['away_wab_diff'] = np.where(
-        sim_games['rng'] <= sim_games['win_probability'],
-        float(1-sim_games['bubble_v_home_winprobability'].iloc[0]), 
-        float(-1+sim_games['bubble_v_home_winprobability'].iloc[0])
-        )
+    home_diff = np.where(
+       home_wins,
+       1 - bubble_v_away,
+       -bubble_v_away
+    )
     
-    wab_delta_h = sim_games.groupby('homeTeam', as_index = False)['home_wab_diff'].sum()
-    wab_delta_h = wab_delta_h.rename(columns = {'homeTeam':'team'})
-        
+    away_diff = np.where(
+        ~home_wins, 
+        1 - bubble_v_home, 
+        -bubble_v_home
+    )
+    
+    
+    # Aggregate WAB adjustments by team
+    wab_delta = (
+        np.bincount(home_idx, weights=home_diff, minlength=len(teams))
+        +
+        np.bincount(away_idx, weights=away_diff, minlength=len(teams))
+    )
 
-    wab_delta_a = sim_games.groupby('awayTeam', as_index = False)['away_wab_diff'].sum()
-    wab_delta_a = wab_delta_a.rename(columns = {'awayTeam':'team'})
+    # Calculate rankings
+    wab_final = wab_base + wab_delta
+
+    minnesota_rank = (
+        pd.Series(wab_final)
+        .rank(ascending=False)
+        .iloc[minnesota_idx]
+    )
     
-    wab_delta_all = pd.merge(wab_delta_h, wab_delta_a, on='team', how='left')
-    wab_delta_all['total_wab_diff'] = wab_delta_all['home_wab_diff'] + wab_delta_all['away_wab_diff']
+    # Efficiency simulation
+    home_wins_eff = random_values_eff <= winprob_eff
+
+    home_diff_eff = np.where(
+        home_wins_eff,
+        1 - bubble_v_away,
+        -bubble_v_away
+    )
+
+    away_diff_eff = np.where(
+        ~home_wins_eff,
+        1 - bubble_v_home,
+        -bubble_v_home
+    )
+
+    # Aggregate efficiency WAB adjustments
+    wab_delta_eff = (
+        np.bincount(home_idx, weights=home_diff_eff, minlength=len(teams))
+        +
+        np.bincount(away_idx, weights=away_diff_eff, minlength=len(teams))
+    )
+
+    # Calculate efficiency rankings
+    wab_final_eff = wab_base + wab_delta_eff
+
+    minnesota_rank_eff = (
+        pd.Series(wab_final_eff)
+        .rank(ascending=False)
+        .iloc[minnesota_idx]
+    )
     
-    #merge wab differential with torvik
-    sim_torvik = pd.merge(sim_torvik, wab_delta_all[['team', 'total_wab_diff']], on='team', how='left')
-    
-    sim_torvik['wab_final'] = sim_torvik['wab'] + sim_torvik['total_wab_diff']
-    
-    sim_torvik['score_rank'] = sim_torvik['wab_final'].rank(ascending=False)
-    minnesota_rank = sim_torvik.loc[sim_torvik['team'] == 'minnesota', 'score_rank'].iloc[0]
-        
+    # Store rankings
     minnesota_wab_rank.append(minnesota_rank)
-    
-    i += 1
-    if i%1000 == 0:
-        print(f"{int(i/100)}% Done!")
+    minnesota_wab_rank_eff.append(minnesota_rank_eff)
+
+    if (i + 1) % 10000 == 0:
+        print(f"{(i + 1) / n_sims:.0%} Done!")
+        
 
 #%% Statistics
 
 wab_stats = pd.Series(minnesota_wab_rank)
 threshold = 45
-print(f'\nMedian WAB rank: {wab_stats.median()}')
+print('\nPythagorean-based model:')
+print(f'Median WAB rank: {wab_stats.median()}')
 print(f'Gophers March Madness Percentage: {(((wab_stats < threshold).sum())/10000)}')
 tournament_average_wab = wab_stats[wab_stats < threshold].median()
 print(f'Median seed in Sims where the Gophers Make the Tournament: {tournament_average_wab/4}')
+
+wab_stats_eff = pd.Series(minnesota_wab_rank_eff)
+
+
+print('\nEfficiency-based model:')
+print(f'Median WAB rank: {wab_stats_eff.median()}')
+print(f'Gophers March Madness Percentage: {(((wab_stats_eff < threshold).sum())/10000)}')
+tournament_average_wab_eff = wab_stats_eff[wab_stats_eff < threshold].median()
+print(f'Median seed in Sims where the Gophers Make the Tournament: {tournament_average_wab_eff/4}')
+
+
 
