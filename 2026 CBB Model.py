@@ -21,37 +21,6 @@ from datetime import date
 
 #%% API Calls
 load_dotenv()
-# YOUR_API_KEY = os.getenv('CBBD_API_KEY')
-
-
-# url = "https://api.collegebasketballdata.com/games"
-# params = {"season": 2027, "team": "Minnesota"}
-# headers = {"Authorization": f"Bearer {YOUR_API_KEY}"}
-
-# response = requests.get('https://api.collegebasketballdata.com/teams', headers=headers)
-# teams = response.json()
-
-# response = requests.get('https://api.collegebasketballdata.com/conferences', headers=headers)
-# confs = response.json()
-
-# d1_confs = []
-# for i in confs:
-#     d1_confs.append(i['shortName'])
-    
-# d1_teams = []
-# for i in teams:
-#     if i['conference'] in d1_confs:
-#         print(i['school'])
-#         d1_teams.append(i['school'])
-
-
-# req = requests.get('https://api.collegebasketballdata.com/games', headers=headers)
-# games = req.json()
-
-
-
-
-
 
 #getting data from Torvik
 req = requests.get('http://barttorvik.com/2027_team_results.json')
@@ -130,11 +99,11 @@ with cbbd.ApiClient(configuration) as api_client:
 games2027_df = pd.DataFrame(all_games2027)
 
 print("\nTotal games:", len(games2027_df))
-print("\nColumns:")
-print(games2027_df.columns.tolist())
+# print("\nColumns:")
+# print(games2027_df.columns.tolist())
 
-print("\nFirst five games:")
-print(games2027_df.head())
+# print("\nFirst five games:")
+# print(games2027_df.head())
 
 # games2027_df.to_csv(
 #     "data/raw/cbbd/cbbd_2027_games.csv",
@@ -352,6 +321,9 @@ d1_mask = (
 
 allgames_d1 = games2027_df.loc[d1_mask].copy()
 
+allgames_d1 = allgames_d1[~(allgames_d1['status'] == 'final')]
+
+
 print(f"Games before filtering: {len(games2027_df):,}")
 print(f"D1 vs. D1 games retained: {len(allgames_d1):,}")
 print(f"Games excluded: {(~d1_mask).sum():,}")
@@ -469,6 +441,8 @@ rng = np.random.default_rng()
 minnesota_wab_rank = []
 minnesota_wab_rank_eff = []
 
+print("\nSimulating season 100,000 times...")
+
 for i in range(n_sims):
     random_values = rng.random(len(cleaned_ag_df))
     random_values_eff = rng.random(len(cleaned_ag_df))
@@ -549,7 +523,7 @@ wab_stats = pd.Series(minnesota_wab_rank)
 threshold = 45
 print('\nPythagorean-based model:')
 print(f'Median WAB rank: {wab_stats.median()}')
-print(f'Gophers March Madness Percentage: {(((wab_stats < threshold).sum())/10000)}')
+print(f'Gophers March Madness Percentage: {(((wab_stats < threshold).sum())/1000)} %')
 tournament_average_wab = wab_stats[wab_stats < threshold].median()
 print(f'Median seed in Sims where the Gophers Make the Tournament: {tournament_average_wab/4}')
 
@@ -558,7 +532,7 @@ wab_stats_eff = pd.Series(minnesota_wab_rank_eff)
 
 print('\nEfficiency-based model:')
 print(f'Median WAB rank: {wab_stats_eff.median()}')
-print(f'Gophers March Madness Percentage: {(((wab_stats_eff < threshold).sum())/10000)}')
+print(f'Gophers March Madness Percentage: {(((wab_stats_eff < threshold).sum())/1000)} %')
 tournament_average_wab_eff = wab_stats_eff[wab_stats_eff < threshold].median()
 print(f'Median seed in Sims where the Gophers Make the Tournament: {tournament_average_wab_eff/4}')
 
